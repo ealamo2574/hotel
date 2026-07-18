@@ -1,0 +1,85 @@
+===============================================================================
+                       REGISTRO DE CAMBIOS Y SISTEMA DE ACCESOS
+===============================================================================
+
+-------------------------------------------------------------------------------
+1. ARCHIVOS NUEVOS
+-------------------------------------------------------------------------------
+Archivo                      | Propósito
+-----------------------------+-------------------------------------------------
+database/migration_001.sql   | Migración de BD para agregar user_id
+database/pool.py             | Connection pooling (2-10 conexiones reutilizables)
+-------------------------------------------------------------------------------
+
+-------------------------------------------------------------------------------
+2. ARCHIVOS MODIFICADOS
+-------------------------------------------------------------------------------
+Archivo                             | Cambio principal
+------------------------------------+------------------------------------------
+models/client.py                    | Agrega user_id opcional
+models/reserva.py                   | Agrega user_id opcional
+schemas/schemas.py                  | ClientOut y ReserveOut incluyen user_id
+auth/auth_jwt.py                    | 3 nuevas dependencias: get_admin_user(), 
+                                    | get_optional_user() y _get_user_from_payload()
+auth/auth_service.py                | register() crea cliente vinculado al user;
+                                    | nuevo make_admin()
+auth/auth_router.py                 | Nuevo endpoint POST /auth/make-admin (solo admin)
+auth/auth_repository.py             | Migrado a connection pooling; nuevo 
+                                    | update_user_role()
+repositories/client_repository.py   | Conexiones via pool; nuevo 
+                                    | get_client_by_user_id(); soporte user_id
+repositories/reserva.py             | Conexiones via pool; user_id en create/get; 
+                                    | filtro por user_id
+repositories/room_repository.py     | Conexiones via pool; fix: return -> return []; 
+                                    | filtra reservas canceladas
+services/reserva_service.py         | Reescrito: guest mode, ownership check, 
+                                    | bugs de check_in/out corregidos, pool
+routes/routes_reservas.py           | POST / pública (guest), GET /list filtra 
+                                    | por user, resto requiere auth + dueño
+routes/routes_clients.py            | Solo admin (Depends(get_admin_user))
+routes/routes_rooms.py              | Público (sin cambios, ya lo era)
+handler/handler_exceptions.py       | Nuevo handler global 500 que no filtra 
+                                    | tracebacks
+database/conection.py               | Ahora es wrapper de database.pool 
+                                    | (backward compatible)
+-------------------------------------------------------------------------------
+
+-------------------------------------------------------------------------------
+3. BUGS CORREGIDOS
+-------------------------------------------------------------------------------
+Bug                           | Antes                      | Después
+------------------------------+----------------------------+-------------------
+check_in operador invertido   | fecha_inicio <= today      | fecha_inicio != today 
+                              | -> error                   | -> error
+------------------------------+----------------------------+-------------------
+check_out operador invertido  | fecha_fin >= today         | fecha_fin != today 
+                              | -> error                   | -> error
+------------------------------+----------------------------+-------------------
+get_available_rooms retorna   | return (None)              | return []
+None                          |                            |
+------------------------------+----------------------------+-------------------
+Parámetros SQL overlap check  | [fecha_inicio, fecha_fin]  | [fecha_fin, fecha_inicio] 
+                              | (incorrecto)               | (correcto)
+------------------------------+----------------------------+-------------------
+Solapamiento con canceladas   | No filtraba                | AND r.status != 
+                              | status='cancelled'         | 'cancelled'
+------------------------------+----------------------------+-------------------
+Conexiones abiertas/cerradas  | Sin pool, una conexión     | Pool de 2-10 
+por request                   | por request                | conexiones
+-------------------------------------------------------------------------------
+
+-------------------------------------------------------------------------------
+4. MAPA DE ACCESOS POR ROL
+-------------------------------------------------------------------------------
+Endpoint                       | Invitado         | Cliente          | Admin
+-------------------------------+------------------+------------------+---------
+GET /rooms/available           | [ OK ]           | [ OK ]           | [ OK ]
+POST /reservas/                | [ OK ] (no id)   | [ OK ] (con id)  | [ OK ]
+GET /reservas/list             | [401 Unauth]     | [ OK ] (suyas)   | [ OK ] (todas)
+PATCH /reservas/{id}/cancel    | [401 Unauth]     | [ OK ] (dueño)   | [ OK ]
+PATCH /reservas/{id}/check_in  | [401 Unauth]     | [ OK ] (dueño)   | [ OK ]
+PATCH /reservas/{id}/check_out | [401 Unauth]     | [ OK ] (dueño)   | [ OK ]
+GET /auth/me                   | [401 Unauth]     | [ OK ]           | [ OK ]
+POST /auth/make-admin          | [401 Unauth]     | [403 Forbidden]  | [ OK ]
+GET /clientes/listar           | [401 Unauth]     | [403 Forbidden]  | [ OK ]
+-------------------------------------------------------------------------------
